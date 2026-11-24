@@ -122,7 +122,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 <PortalAccountToggle clientId={client.id} portalUserRowId={account.id} active={account.active} />
               </div>
               <PortalAccessLevelSelect clientId={client.id} portalUserRowId={account.id} level={account.accessLevel} />
-              <PortalPasswordBox clientId={client.id} portalUserRowId={account.id} initialPassword={account.current_password} />
+              <PortalPasswordBox clientId={client.id} portalUserRowId={account.id} initialPassword={account.current_password} email={account.email} fullName={account.fullName} />
               <div className="border-t border-neutral-100 pt-3">
                 <DeletePortalAccountButton clientId={client.id} portalUserRowId={account.id} email={account.email} />
               </div>

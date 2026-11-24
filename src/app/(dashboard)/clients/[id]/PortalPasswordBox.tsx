@@ -6,8 +6,21 @@
 // retransmettre plus tard.
 import { useState, useTransition } from "react";
 import { regeneratePortalPasswordAction } from "./actions";
+import { CopyWelcomeEmailButton } from "./CopyWelcomeEmailButton";
 
-export function PortalPasswordBox({ clientId, portalUserRowId, initialPassword }: { clientId: string; portalUserRowId: string; initialPassword: string | null }) {
+export function PortalPasswordBox({
+  clientId,
+  portalUserRowId,
+  initialPassword,
+  email = null,
+  fullName = null,
+}: {
+  clientId: string;
+  portalUserRowId: string;
+  initialPassword: string | null;
+  email?: string | null;
+  fullName?: string | null;
+}) {
   const [password, setPassword] = useState(initialPassword);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -54,6 +67,8 @@ export function PortalPasswordBox({ clientId, portalUserRowId, initialPassword }
       <button type="button" onClick={regenerate} disabled={pending} className="text-xs text-neutral-500 hover:text-neutral-900 disabled:opacity-50">
         {pending ? "…" : "Régénérer"}
       </button>
+      {/* Jade : renvoyer le courriel d'accès (lien du portail + identifiants) en tout temps. */}
+      <CopyWelcomeEmailButton email={email} password={password} fullName={fullName} />
       {error && <span className="text-xs text-red-600">{error}</span>}
     </div>
   );
