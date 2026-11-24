@@ -9,6 +9,7 @@ import { documentsService } from "@/server/services/documents.service";
 import { projectSuppliersService } from "@/server/services/projectSuppliers.service";
 import { suggestInstallmentCount } from "@/features/billing/schedule";
 import { isSitegrowName, programShortLabel } from "@/features/billing/sitegrowPackages";
+import { computeSubsidy, resolveSubsidyInputs } from "@/features/grants/subsidyMath";
 import { SitegrowScheduleForm } from "./SitegrowScheduleForm";
 import { UploadConventionForm } from "./UploadConventionForm";
 import { LineItemsEditor } from "./LineItemsEditor";
@@ -58,6 +59,10 @@ export default async function BillingAidPage({ params }: { params: { id: string 
     ? await supabase.from("clients").select("name").eq("id", parentClientId).maybeSingle()
     : { data: null };
   const isSitegrowClient = isSitegrowName(parentClient?.name) || projectSuppliers.some((s) => isSitegrowName(s.name));
+
+  // Subvention totale attendue (pour le message au client) : montant approuvé du dossier ou de
+  // l'entente, à défaut taux d'aide × coût total -- même règle que la fiche du dossier.
+  const sitegrowSubsidyAmount = isSitegrowClient ? computeSubsidy(resolveSubsidyInputs(project, agreement, 0)).maxSubsidy : null;
 
   const money = (n: number) => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(n);
 
@@ -123,6 +128,7 @@ export default async function BillingAidPage({ params }: { params: { id: string 
                 projectStart={projectStart}
                 projectEnd={projectEnd}
                 programLabel={programShortLabel(project.grant_programs?.name)}
+                subsidyAmount={sitegrowSubsidyAmount}
                 disabled={lineItems.length === 0}
               />
             )}

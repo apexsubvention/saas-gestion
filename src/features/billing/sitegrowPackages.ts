@@ -159,3 +159,62 @@ export function sitegrowMonthlyPeriods(projectStart: string, projectEnd: string,
 export function isSitegrowName(name: string | null | undefined): boolean {
   return /site\s*grow/i.test(name ?? "");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Jade (2026-11-23) : message prêt à copier-coller pour le client (tutoiement), qui explique
+// simplement la gestion de la subvention et présente les deux propositions de versements.
+
+const longDate = (iso: string) =>
+  new Intl.DateTimeFormat("fr-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(parseISO(iso));
+
+/** Date au milieu du projet (repère du remboursement de mi-projet). */
+export function projectMidpoint(projectStart: string, projectEnd: string): string {
+  const a = parseISO(projectStart).getTime();
+  const b = parseISO(projectEnd).getTime();
+  return toISO(new Date(a + Math.round((b - a) / 2 / DAY_MS) * DAY_MS));
+}
+
+function planLines(plan: SitegrowPlan, projectStart: string, projectEnd: string): string[] {
+  const periods = sitegrowMonthlyPeriods(projectStart, projectEnd, plan.amounts.length);
+  return periods.map((p, i) => {
+    const amount = plan.amounts[i] ?? 0;
+    const isBalance = i === periods.length - 1 && Math.abs(amount - plan.monthlyPrice) >= 0.005;
+    return `• ${longDate(p.period_start)} : ${money(amount)}${isBalance ? " (solde)" : ""}`;
+  });
+}
+
+export function buildSitegrowClientMessage(input: {
+  totalAmount: number; // montant total à dépenser (total à facturer)
+  subsidyAmount: number | null; // subvention totale attendue
+  projectStart: string;
+  projectEnd: string;
+  programLabel: string;
+  samePlan: SitegrowPlan;
+  upPlan: SitegrowPlan | null;
+}): string {
+  const { totalAmount, subsidyAmount, projectStart, projectEnd, programLabel, samePlan, upPlan } = input;
+  const mid = projectMidpoint(projectStart, projectEnd);
+  const subsidyText = subsidyAmount && subsidyAmount > 0 ? `, pour un total de ${money(subsidyAmount)} de subvention` : "";
+  const lines: string[] = [
+    "Bonjour,",
+    "",
+    `Voici un résumé simple de la gestion de ta subvention ${programLabel} :`,
+    "",
+    `• Tu dois avoir dépensé la totalité du montant prévu, soit ${money(totalAmount)}, entre le ${longDate(projectStart)} et le ${longDate(projectEnd)}.`,
+    `• Suite à cela, tu vas recevoir un premier remboursement à la mi-projet (vers le ${longDate(mid)}), puis le reste à la fin du projet${subsidyText}.`,
+    "",
+    `Voici ${upPlan ? "les deux propositions" : "la proposition"} de versements que je vais coordonner avec Sitegrow. J'ai seulement besoin de connaître ta préférence :`,
+    "",
+    `Option 1 — ${SITEGROW_LEVEL_LABELS[samePlan.level]} (${money(samePlan.monthlyPrice)}/mois), le même forfait, avec le solde sur la dernière facture`,
+    ...planLines(samePlan, projectStart, projectEnd),
+  ];
+  if (upPlan) {
+    lines.push(
+      "",
+      `Option 2 — ${SITEGROW_LEVEL_LABELS[upPlan.level]} (${money(upPlan.monthlyPrice)}/mois), un forfait plus complet puisqu'il est subventionné`,
+      ...planLines(upPlan, projectStart, projectEnd)
+    );
+  }
+  lines.push("", `Dans ${upPlan ? "les deux cas" : "ce cas"}, le total facturé est de ${money(totalAmount)}.`, "", upPlan ? "Laquelle préfères-tu ?" : "Est-ce que ça te convient ?", "", "Merci !");
+  return lines.join("\n");
+}

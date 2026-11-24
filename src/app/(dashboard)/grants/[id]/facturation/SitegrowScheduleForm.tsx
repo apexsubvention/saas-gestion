@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { generateSitegrowScheduleAction, type BillingActionResult } from "./actions";
 import {
+  buildSitegrowClientMessage,
   buildSitegrowPlan,
   describeSitegrowPlan,
   guessSignedSitegrowLevel,
@@ -32,7 +33,7 @@ function SubmitButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, label = "Copier pour le client" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -48,7 +49,7 @@ function CopyButton({ text }: { text: string }) {
       }}
       className="text-[11px] text-violet-700 underline"
     >
-      {copied ? "Copié ✓" : "Copier pour le client"}
+      {copied ? "Copié ✓" : label}
     </button>
   );
 }
@@ -78,6 +79,7 @@ export function SitegrowScheduleForm({
   projectStart,
   projectEnd,
   programLabel,
+  subsidyAmount,
   disabled,
 }: {
   grantProjectId: string;
@@ -85,6 +87,7 @@ export function SitegrowScheduleForm({
   projectStart: string;
   projectEnd: string;
   programLabel: string;
+  subsidyAmount: number | null;
   disabled: boolean;
 }) {
   const maxMonths = projectMonths(projectStart, projectEnd);
@@ -102,6 +105,7 @@ export function SitegrowScheduleForm({
   const upLevel = nextSitegrowLevel(level);
   const upPlan = upLevel ? buildSitegrowPlan(upLevel, tier, totalAmount, maxMonths) : null;
   const chosen = choice === "upgrade" && upPlan ? upPlan : samePlan;
+  const clientMessage = buildSitegrowClientMessage({ totalAmount, subsidyAmount, projectStart, projectEnd, programLabel, samePlan, upPlan });
 
   function changeSigned(nextLevel: SitegrowLevel, nextTier: SitegrowTier) {
     setLevel(nextLevel);
@@ -195,6 +199,15 @@ export function SitegrowScheduleForm({
           );
         })}
       </div>
+
+      {/* Jade : message prêt à copier-coller pour le client -- gestion de la subvention + les 2 propositions. */}
+      <details className="rounded-md bg-white p-2 text-xs ring-1 ring-neutral-200">
+        <summary className="cursor-pointer font-medium text-neutral-800">Message au client (les deux propositions)</summary>
+        <pre className="mt-2 whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-neutral-700">{clientMessage}</pre>
+        <div className="mt-1">
+          <CopyButton text={clientMessage} label="Copier le message au client" />
+        </div>
+      </details>
 
       <div className="flex flex-wrap items-center gap-2">
         <SubmitButton disabled={disabled || chosen.amounts.length === 0} />
