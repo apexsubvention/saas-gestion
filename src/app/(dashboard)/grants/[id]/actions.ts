@@ -22,6 +22,7 @@ import { aiSuggestionsService } from "@/server/services/aiSuggestions.service";
 import { analyzeConventionFile, hasAgreementTerms } from "@/features/conventions/analyzeConvention";
 import { analyzeConventionActivities } from "@/features/billing/analyzeConventionActivities";
 import { billingLineItemsService } from "@/server/services/billingLineItems.service";
+import { loadKnownProjectTotalCost } from "@/server/services/projectTotalCost.service";
 import { supplierLedgerService } from "@/server/services/supplierLedger.service";
 import { analyzableMime, analyzeInvoiceFile, invoiceAnalysisAvailable, MAX_INVOICE_BYTES } from "@/features/invoices/analyzeInvoice";
 import { analyzeDdrReportFile } from "@/features/ddr/analyzeDdrReport";
@@ -69,14 +70,23 @@ async function analyzeUploadedConvention(
   try {
     const existingItems = await billingLineItemsService(supabase).listByProject(grantProjectId);
     if (existingItems.length === 0) {
-      const activities = await analyzeConventionActivities({ bytes: await file.arrayBuffer(), mime });
+      const activities = await analyzeConventionActivities(
+        { bytes: await file.arrayBuffer(), mime },
+        { knownProjectTotalCost: await loadKnownProjectTotalCost(supabase, grantProjectId) }
+      );
       if (activities.length > 0) {
         await billingLineItemsService(supabase).replaceAll(
           ctx.organizationId,
           grantProjectId,
-          // included_in_billing démarre toujours à true : la lecture automatique ne devine jamais
-          // qu'un poste est un coût interne non facturé -- c'est à valider/décocher ensuite.
-          activities.map((a) => ({ label: a.label, description: a.description, amount: a.amount ?? 0, hours: a.hours, included_in_billing: true })),
+          activities.map((a) => ({
+            label: a.label,
+            description: a.description,
+            amount: a.amount ?? 0,
+            hours: a.hours,
+            // Jade : un salaire interne n'est jamais facturé -- décoché d'office, raison « Salaire interne ».
+            included_in_billing: !a.is_salary,
+            exclusion_reason: a.is_salary ? ("internal_salary" as const) : null,
+          })),
           "ai"
         );
         await logDossierEvent(supabase, ctx, {

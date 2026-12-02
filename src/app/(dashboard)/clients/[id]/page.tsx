@@ -20,6 +20,9 @@ import { clientOpportunityInterestsService } from "@/server/services/clientOppor
 import { OpportunityInterests } from "./OpportunityInterests";
 import { clientNotesService } from "@/server/services/clientNotes.service";
 import { ClientNotesPanel } from "./ClientNotesPanel";
+import { ServiceAgreementForm } from "./ServiceAgreementForm";
+import { OpenDocumentButton } from "../../grants/[id]/OpenDocumentButton";
+import { DOCUMENT_CATEGORY_LABELS } from "@/features/grants/constants";
 
 export default async function ClientDetailPage({ params }: { params: { id: string } }) {
   const supabase = await createClient();
@@ -34,6 +37,9 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
     clientOpportunityInterestsService(supabase).listByClient(params.id),
     clientNotesService(supabase).listByClient(params.id),
   ]);
+  // Jade (0083) : entente de service signée Apex <-> client, la plus récente en premier
+  // (listByClient trie déjà par date décroissante).
+  const serviceAgreements = documents.filter((d) => d.category === "service_agreement");
   const parentCandidates = allClients.filter((c) => c.id !== client.id);
   const currentParent = client.parent_client_id ? allClients.find((c) => c.id === client.parent_client_id) : null;
 
@@ -57,6 +63,42 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
 
   const overview = (
     <>
+      <section className="space-y-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-neutral-900">Entente signée</h2>
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+              serviceAgreements.length > 0 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+            }`}
+          >
+            {serviceAgreements.length > 0 ? "Signée" : "Manquante"}
+          </span>
+        </div>
+        <p className="text-xs text-neutral-500">
+          L&apos;entente de service signée entre Apex et ce client (mandat, honoraires). Pour la convention
+          avec le bailleur de fonds, utilise plutôt l&apos;onglet Documents (catégorie « Convention »).
+        </p>
+        <div className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 bg-white">
+          {serviceAgreements.map((d, i) => (
+            <div key={d.id} className="flex items-center justify-between px-4 py-2 text-sm">
+              <span className="text-neutral-900">
+                {d.filename}
+                {i === 0 && serviceAgreements.length > 1 && (
+                  <span className="ml-2 text-xs text-neutral-400">(la plus récente)</span>
+                )}
+              </span>
+              <span className="flex items-center gap-4">
+                <span className="text-neutral-400">{new Date(d.created_at).toLocaleDateString("fr-CA")}</span>
+                <OpenDocumentButton storagePath={d.storage_path} filename={d.filename} />
+              </span>
+            </div>
+          ))}
+          <div className="p-4">
+            <ServiceAgreementForm clientId={client.id} hasAgreement={serviceAgreements.length > 0} />
+          </div>
+        </div>
+      </section>
+
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-neutral-900">Hiérarchie</h2>
         <p className="text-xs text-neutral-500">
@@ -228,7 +270,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 {documents.map((d) => (
                   <tr key={d.id} className="border-b border-neutral-100 last:border-0">
                     <td className="px-4 py-2 text-neutral-900">{d.filename}</td>
-                    <td className="px-4 py-2 text-neutral-600">{d.category}</td>
+                    <td className="px-4 py-2 text-neutral-600">{DOCUMENT_CATEGORY_LABELS[d.category] ?? d.category}</td>
                     <td className="px-4 py-2 text-neutral-400">
                       {new Date(d.created_at).toLocaleDateString("fr-CA")}
                     </td>

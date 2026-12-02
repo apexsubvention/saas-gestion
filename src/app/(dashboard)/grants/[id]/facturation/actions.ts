@@ -13,6 +13,8 @@ import { logDossierEvent } from "@/server/services/audit";
 import { analyzeConventionActivities } from "@/features/billing/analyzeConventionActivities";
 import { analyzableMime, invoiceAnalysisAvailable, MAX_INVOICE_BYTES } from "@/features/invoices/analyzeInvoice";
 import { SITEGROW_LEVEL_LABELS } from "@/features/billing/sitegrowPackages";
+import { loadKnownProjectTotalCost } from "@/server/services/projectTotalCost.service";
+import { scaleToProjectTotal } from "@/features/billing/projectTotal";
 
 export type BillingActionResult = { error: string | null; ok?: boolean; info?: string | null };
 
@@ -70,14 +72,23 @@ export async function analyzeBillingConventionAction(grantProjectId: string, _pr
 
   const supabase = await createClient();
   try {
-    const activities = await analyzeConventionActivities({ bytes: await file.arrayBuffer(), mime });
+    const activities = await analyzeConventionActivities(
+      { bytes: await file.arrayBuffer(), mime },
+      { knownProjectTotalCost: await loadKnownProjectTotalCost(supabase, grantProjectId) }
+    );
     if (activities.length === 0) return { error: "Convention lue, mais aucune activité ou montant exploitable n'a été trouvé -- ajoute-les à la main ci-dessous." };
     await billingLineItemsService(supabase).replaceAll(
       ctx.organizationId,
       grantProjectId,
-      // included_in_billing démarre toujours à true : la lecture automatique ne devine jamais qu'un
-      // poste est un coût interne non facturé (ex. salaire) -- c'est à valider/décocher ci-dessous.
-      activities.map((a) => ({ label: a.label, description: a.description, amount: a.amount ?? 0, hours: a.hours, included_in_billing: true })),
+      activities.map((a) => ({
+        label: a.label,
+        description: a.description,
+        amount: a.amount ?? 0,
+        hours: a.hours,
+        // Jade : un salaire interne n'est jamais facturé -- décoché d'office, raison « Salaire interne ».
+        included_in_billing: !a.is_salary,
+        exclusion_reason: a.is_salary ? ("internal_salary" as const) : null,
+      })),
       "ai"
     );
     await logDossierEvent(supabase, ctx, {
@@ -323,4 +334,41 @@ function numberOrNull(v: FormDataEntryValue | null): number | null {
   if (v == null || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// Jade : remonter les montants des activités au coût total du projet (ex. Vélozone : 10 500 $ et
+// non 5 250 $ de subvention) quand la liste actuelle ne totalise que la portion subvention. Bouton
+// « Ajuster au coût total » de l'Aide à la facturation -- voir src/features/billing/projectTotal.ts.
+export async function scaleBillingLineItemsToProjectTotalAction(grantProjectId: string, _prev: BillingActionResult, _formData: FormData): Promise<BillingActionResult> {
+  const ctx = await requireOrgContext();
+  const supabase = await createClient();
+  try {
+    const projectTotal = await loadKnownProjectTotalCost(supabase, grantProjectId);
+    if (projectTotal == null) return { error: "Coût total du projet inconnu : renseigne-le dans la fiche du dossier (ou le montant de la subvention et le taux d'aide)." };
+    const items = await billingLineItemsService(supabase).listByProject(grantProjectId);
+    const { items: scaled, scaled: changed } = scaleToProjectTotal(
+      items.map((it) => ({ ...it, amount: Number(it.amount ?? 0), description: it.description })),
+      projectTotal
+    );
+    if (!changed) return { error: null, ok: true, info: "Les montants correspondent déjà au coût total du projet." };
+    await billingLineItemsService(supabase).replaceAll(
+      ctx.organizationId,
+      grantProjectId,
+      scaled.map((it) => ({
+        label: it.label,
+        description: it.description,
+        amount: Number(it.amount ?? 0),
+        hours: it.hours,
+        included_in_billing: it.included_in_billing,
+        exclusion_reason: it.exclusion_reason,
+        supplier_id: it.supplier_id,
+        subsidy_rate: it.subsidy_rate,
+      })),
+      "manual"
+    );
+    refresh(grantProjectId);
+    return { error: null, ok: true };
+  } catch (e) {
+    return { error: formatCaughtError(e) };
+  }
 }

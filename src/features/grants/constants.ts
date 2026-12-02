@@ -222,6 +222,9 @@ export const DOCUMENT_CATEGORY_LABELS: Record<string, string> = {
   // d'un fournisseur (rempli automatiquement pour chaque versement).
   deposit_proof: "Preuve de dépôt",
   invoice_template: "Modèle de facture",
+  // Jade (0083) : entente de service signée entre Apex et le client (section « Entente signée »
+  // de la fiche client). Différent de "agreement" (convention avec le bailleur de fonds).
+  service_agreement: "Entente signée avec Apex",
   other: "Autre",
 };
 

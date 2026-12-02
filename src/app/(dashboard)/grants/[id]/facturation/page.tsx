@@ -15,6 +15,8 @@ import { UploadConventionForm } from "./UploadConventionForm";
 import { LineItemsEditor } from "./LineItemsEditor";
 import { GenerateBillingScheduleForm } from "./GenerateBillingScheduleForm";
 import { BillingInstallmentCard } from "./BillingInstallmentCard";
+import { ScaleToProjectTotalButton } from "./ScaleToProjectTotalButton";
+import { isBelowProjectTotal, resolveProjectTotalCost } from "@/features/billing/projectTotal";
 
 // Aide à la facturation : à partir des activités/postes ACCEPTÉS dans la convention (montant total
 // déjà accordé, jamais recalculé), Apex prérédige ce qui doit apparaître sur les factures à venir,
@@ -49,6 +51,9 @@ export default async function BillingAidPage({ params }: { params: { id: string 
   const billableItems = lineItems.filter((it) => it.included_in_billing);
   const totalAmount = billableItems.reduce((sum, it) => sum + Number(it.amount ?? 0), 0);
   const totalAccepted = lineItems.reduce((sum, it) => sum + Number(it.amount ?? 0), 0);
+  // Jade : le plan doit couvrir le coût TOTAL du projet (ex. 10 500 $), pas la portion subvention.
+  const projectTotalCost = resolveProjectTotalCost(project, agreement);
+  const belowProjectTotal = isBelowProjectTotal(totalAccepted, projectTotalCost);
   const lockedCount = installments.filter((r) => r.status === "submitted").length;
   const draftCount = installments.filter((r) => r.status === "draft").length;
 
@@ -101,7 +106,21 @@ export default async function BillingAidPage({ params }: { params: { id: string 
           {totalAccepted !== totalAmount && (
             <span className="ml-1 font-normal text-neutral-500">(total accepté, incluant les coûts internes non facturés : {money(totalAccepted)})</span>
           )}
+          {projectTotalCost != null && <span className="ml-1 font-normal text-neutral-500">· Coût total du projet : {money(projectTotalCost)}</span>}
         </p>
+        {belowProjectTotal && projectTotalCost != null && (
+          <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <p>
+              Les activités totalisent {money(totalAccepted)}, mais le coût total du projet est de {money(projectTotalCost)}. Le
+              plan de facturation doit couvrir le coût total : le client doit dépenser la totalité pour obtenir son
+              remboursement. Les montants ont probablement été lus sur la portion subvention.
+            </p>
+            <ScaleToProjectTotalButton grantProjectId={params.id} label={`Ajuster les montants au coût total (${money(projectTotalCost)})`} />
+            {installments.length > 0 && (
+              <p>Des versements existent déjà : après l&apos;ajustement, utilise « Ajuster les versements restants » plus bas pour répartir le nouveau total.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="space-y-2 rounded-lg border border-neutral-200 bg-white p-4 text-sm text-neutral-600">

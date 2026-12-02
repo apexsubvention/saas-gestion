@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, CalendarClock, ClipboardList, Clock } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, ClipboardList, Clock, Eye } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { requireOrgContext } from "@/lib/permissions";
 import { tasksListAll } from "@/server/repositories/tasks.repository";
@@ -21,6 +21,16 @@ import {
   type SummaryItemKind,
   type SummaryProject,
 } from "@/features/schedule/summary";
+import {
+  buildFollowUps,
+  followUpSince,
+  FOLLOW_UP_DAYS,
+  FOLLOW_UP_KIND_LABELS,
+  type FollowUpInput,
+  type FollowUpKind,
+  type FollowUpProject,
+} from "@/features/followup/followUps";
+import { GRANT_PROJECT_STATUS_LABELS } from "@/features/grants/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +68,60 @@ export default async function ResumePage() {
       .in("status", ACTIVE_GRANT_PROJECT_STATUSES)
       .limit(500),
   ]);
+
+  // Jade : « Suivi — 30 jours » -- réclamations déclarées, DDR déposés, dossiers déposés et
+  // nouveaux dossiers des 30 derniers jours (voir src/features/followup/followUps.ts).
+  const since = followUpSince();
+  const PROJECT_JOIN = "grant_projects(name, client_id, clients(name), grant_programs(name))";
+  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers] = await Promise.all([
+    supabase.from("claims").select(`id,claim_number,submission_date,status,claimed_amount,grant_project_id,${PROJECT_JOIN}`).gte("submission_date", since).limit(200),
+    supabase.from("ddr_reports").select(`id,ddr_number,status,updated_at,grant_project_id,${PROJECT_JOIN}`).eq("status", "submitted").gte("updated_at", since).limit(200),
+    // dossier_events (0036) n'est pas dans les types générés -- même contournement qu'ailleurs.
+    (supabase as any)
+      .from("dossier_events")
+      .select(`id,occurred_at,grant_project_id,${PROJECT_JOIN}`)
+      .eq("kind", "status_changed")
+      .eq("title", `Statut : ${GRANT_PROJECT_STATUS_LABELS.pending_approval}`)
+      .gte("occurred_at", since)
+      .limit(200),
+    supabase.from("grant_projects").select("id,name,status,created_at,client_id,clients(name),grant_programs(name)").gte("created_at", since).limit(200),
+  ]);
+
+  const followUpInput: FollowUpInput[] = [];
+  const fuProject = (projectId: string | null, joined: any) => ({
+    projectId,
+    projectName: joined?.name ?? null,
+    clientId: joined?.client_id ?? null,
+    clientName: joined?.clients?.name ?? null,
+  });
+  for (const c of (fuClaims.data ?? []) as any[]) {
+    followUpInput.push({
+      kind: "claim", id: c.id, title: c.claim_number || "Réclamation", date: c.submission_date,
+      statusLabel: CLAIM_STATUS_LABELS[c.status] ?? c.status, amount: c.claimed_amount ?? null,
+      href: `/grants/${c.grant_project_id}?tab=echeancier`, ...fuProject(c.grant_project_id, c.grant_projects),
+    });
+  }
+  for (const r of (fuDdr.data ?? []) as any[]) {
+    followUpInput.push({
+      kind: "ddr", id: r.id, title: `DDR n° ${r.ddr_number}`, date: r.updated_at, statusLabel: "Déposé", amount: null,
+      href: `/grants/${r.grant_project_id}/ddr`, ...fuProject(r.grant_project_id, r.grant_projects),
+    });
+  }
+  for (const e of (fuDeposits.data ?? []) as any[]) {
+    if (!e.grant_project_id) continue;
+    followUpInput.push({
+      kind: "deposit", id: e.grant_project_id, title: "Demande déposée — en attente d'approbation", date: e.occurred_at, statusLabel: null, amount: null,
+      href: `/grants/${e.grant_project_id}`, ...fuProject(e.grant_project_id, e.grant_projects),
+    });
+  }
+  for (const p of (fuNewDossiers.data ?? []) as any[]) {
+    followUpInput.push({
+      kind: "new_dossier", id: p.id, title: "Dossier ouvert", date: p.created_at,
+      statusLabel: GRANT_PROJECT_STATUS_LABELS[p.status] ?? p.status, amount: null,
+      href: `/grants/${p.id}`, ...fuProject(p.id, p),
+    });
+  }
+  const followUps = buildFollowUps(followUpInput);
 
   const projects = (projectsResult.data ?? []) as any[];
   const projectById = new Map<string, any>(projects.map((p) => [p.id, p]));
@@ -196,6 +260,8 @@ export default async function ResumePage() {
           detail={overdue > 0 ? "Inclus dans la priorité 1" : "Aucun retard"}
         />
       </div>
+
+      <FollowUpSection projects={followUps} />
 
       <PrioritySection
         level={1}
@@ -371,4 +437,90 @@ function formatDate(value: string) {
 
 function money(n: number) {
   return new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 }).format(n);
+}
+
+const FOLLOW_UP_BADGE: Record<FollowUpKind, string> = {
+  claim: "bg-emerald-50 text-emerald-700",
+  ddr: "bg-emerald-50 text-emerald-700",
+  deposit: "bg-indigo-50 text-indigo-700",
+  new_dossier: "bg-sky-50 text-sky-700",
+};
+
+// Jade : suivi des 30 jours qui suivent une réclamation déclarée, un dépôt ou un nouveau dossier.
+function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+      <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/60 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <span className="rounded-xl bg-indigo-100 p-2 text-indigo-700">
+            <Eye className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="font-semibold text-slate-950">Suivi — {FOLLOW_UP_DAYS} jours</h2>
+            <p className="text-xs text-slate-500">
+              Réclamations déclarées, dossiers déposés et nouveaux dossiers : à surveiller pendant {FOLLOW_UP_DAYS} jours pour
+              s&apos;assurer que tout est correct.
+            </p>
+          </div>
+        </div>
+        <span className="text-sm text-slate-500">
+          {projects.length} dossier{projects.length > 1 ? "s" : ""}
+        </span>
+      </div>
+
+      {projects.length === 0 ? (
+        <div className="px-5 py-10 text-center text-sm text-slate-400">Aucun suivi en cours.</div>
+      ) : (
+        <div className="grid gap-4 p-4 lg:grid-cols-2">
+          {projects.map((project) => (
+            <div key={project.key} className="rounded-xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 px-4 py-3">
+                {project.projectId ? (
+                  <Link href={`/grants/${project.projectId}`} className="font-medium text-slate-900 hover:text-indigo-600">
+                    {project.projectName ?? "Dossier"}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-slate-900">{project.projectName ?? "Dossier"}</span>
+                )}
+                <div className="mt-0.5 truncate text-xs text-slate-500">
+                  {project.clientId ? (
+                    <Link href={`/clients/${project.clientId}`} className="hover:underline">
+                      {project.clientName ?? "Client"}
+                    </Link>
+                  ) : (
+                    project.clientName ?? "—"
+                  )}
+                </div>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {project.items.map((item) => (
+                  <li key={`${item.kind}-${item.id}`}>
+                    <Link href={item.href} className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-slate-50">
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${FOLLOW_UP_BADGE[item.kind]}`}>
+                        {FOLLOW_UP_KIND_LABELS[item.kind]}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm text-slate-800">{item.title}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatDate(item.date)}
+                          {item.statusLabel ? ` · ${item.statusLabel}` : ""}
+                          {item.amount != null ? ` · ${money(item.amount)}` : ""}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-right text-xs text-indigo-700">
+                        Jour {item.day}/{FOLLOW_UP_DAYS}
+                        <span className="block text-[11px] text-slate-400">
+                          {item.daysLeft === 0 ? "dernier jour" : `encore ${item.daysLeft} j`}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
