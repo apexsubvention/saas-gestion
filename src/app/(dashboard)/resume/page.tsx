@@ -32,6 +32,7 @@ import {
 } from "@/features/followup/followUps";
 import { GRANT_PROJECT_STATUS_LABELS } from "@/features/grants/constants";
 import { FollowUpDoneCheckbox } from "./FollowUpDoneCheckbox";
+import { FollowUpNote } from "./FollowUpNote";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,7 @@ export default async function ResumePage() {
   // nouveaux dossiers des 30 derniers jours (voir src/features/followup/followUps.ts).
   const since = followUpSince();
   const PROJECT_JOIN = "grant_projects(name, client_id, clients(name), grant_programs(name))";
-  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers, fuMilestones, fuBillingPlans, fuDone] = await Promise.all([
+  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers, fuMilestones, fuBillingPlans, fuDone, fuNotes] = await Promise.all([
     supabase.from("claims").select(`id,claim_number,submission_date,status,claimed_amount,grant_project_id,${PROJECT_JOIN}`).gte("submission_date", since).limit(200),
     supabase.from("ddr_reports").select(`id,ddr_number,status,updated_at,grant_project_id,${PROJECT_JOIN}`).eq("status", "submitted").gte("updated_at", since).limit(200),
     // dossier_events (0036) n'est pas dans les types générés -- même contournement qu'ailleurs.
@@ -106,6 +107,8 @@ export default async function ResumePage() {
       .limit(200),
     // Éléments déjà cochés « Suivi fait » (0085) -- si la migration n'est pas passée, rien n'est filtré.
     (supabase as any).from("follow_up_done").select("kind,ref_id").limit(2000),
+    // Notes sous chaque élément (0086) -- si la migration n'est pas passée, aucune note.
+    (supabase as any).from("follow_up_notes").select("kind,ref_id,note").limit(2000),
   ]);
 
   const followUpInput: FollowUpInput[] = [];
@@ -160,6 +163,9 @@ export default async function ResumePage() {
     });
   }
   const doneKeys = new Set(((fuDone.data ?? []) as Array<{ kind: string; ref_id: string }>).map((d) => `${d.kind}:${d.ref_id}`));
+  const followUpNotes: Record<string, string> = Object.fromEntries(
+    ((fuNotes.data ?? []) as Array<{ kind: string; ref_id: string; note: string }>).map((n) => [`${n.kind}:${n.ref_id}`, n.note])
+  );
   const followUps = buildFollowUps(followUpInput.filter((it) => !doneKeys.has(`${it.kind}:${it.id}`)));
 
   const projects = (projectsResult.data ?? []) as any[];
@@ -300,7 +306,7 @@ export default async function ResumePage() {
         />
       </div>
 
-      <FollowUpSection projects={followUps} />
+      <FollowUpSection projects={followUps} notes={followUpNotes} />
 
       <PrioritySection
         level={1}
@@ -487,7 +493,7 @@ const FOLLOW_UP_BADGE: Record<FollowUpKind, string> = {
 };
 
 // Jade : suivi des 30 jours qui suivent une réclamation déclarée, un dépôt ou un nouveau dossier.
-function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
+function FollowUpSection({ projects, notes }: { projects: FollowUpProject[]; notes: Record<string, string> }) {
   return (
     <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
       <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/60 px-5 py-4">
@@ -534,7 +540,8 @@ function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
               </div>
               <ul className="divide-y divide-slate-100">
                 {project.items.map((item) => (
-                  <li key={`${item.kind}-${item.id}`} className="flex items-center gap-1 pl-3">
+                  <li key={`${item.kind}-${item.id}`}>
+                    <div className="flex items-center gap-1 pl-3">
                     <FollowUpDoneCheckbox kind={item.kind} refId={item.id} />
                     <Link href={item.href} className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2.5 transition hover:bg-slate-50">
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${FOLLOW_UP_BADGE[item.kind]}`}>
@@ -555,6 +562,8 @@ function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
                         </span>
                       </span>
                     </Link>
+                    </div>
+                    <FollowUpNote kind={item.kind} refId={item.id} initialNote={notes[`${item.kind}:${item.id}`] ?? ""} />
                   </li>
                 ))}
               </ul>
