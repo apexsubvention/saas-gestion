@@ -73,7 +73,7 @@ export default async function ResumePage() {
   // nouveaux dossiers des 30 derniers jours (voir src/features/followup/followUps.ts).
   const since = followUpSince();
   const PROJECT_JOIN = "grant_projects(name, client_id, clients(name), grant_programs(name))";
-  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers] = await Promise.all([
+  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers, fuMilestones] = await Promise.all([
     supabase.from("claims").select(`id,claim_number,submission_date,status,claimed_amount,grant_project_id,${PROJECT_JOIN}`).gte("submission_date", since).limit(200),
     supabase.from("ddr_reports").select(`id,ddr_number,status,updated_at,grant_project_id,${PROJECT_JOIN}`).eq("status", "submitted").gte("updated_at", since).limit(200),
     // dossier_events (0036) n'est pas dans les types générés -- même contournement qu'ailleurs.
@@ -85,6 +85,16 @@ export default async function ResumePage() {
       .gte("occurred_at", since)
       .limit(200),
     supabase.from("grant_projects").select("id,name,status,created_at,client_id,clients(name),grant_programs(name)").gte("created_at", since).limit(200),
+    // Échéances de réclamation cochées « Fait » (ex. « Réclamation mi-projet ») -- completed_at (0084)
+    // n'est pas dans les types générés ; si la migration n'est pas passée, la requête échoue et
+    // ne renvoie simplement rien.
+    (supabase as any)
+      .from("milestones")
+      .select(`id,title,completed_at,grant_project_id,${PROJECT_JOIN}`)
+      .eq("status", "done")
+      .gte("completed_at", since)
+      .or("type.eq.claim,title.ilike.*clamation*")
+      .limit(200),
   ]);
 
   const followUpInput: FollowUpInput[] = [];
@@ -99,6 +109,12 @@ export default async function ResumePage() {
       kind: "claim", id: c.id, title: c.claim_number || "Réclamation", date: c.submission_date,
       statusLabel: CLAIM_STATUS_LABELS[c.status] ?? c.status, amount: c.claimed_amount ?? null,
       href: `/grants/${c.grant_project_id}?tab=echeancier`, ...fuProject(c.grant_project_id, c.grant_projects),
+    });
+  }
+  for (const m of (fuMilestones.data ?? []) as any[]) {
+    followUpInput.push({
+      kind: "claim", id: m.id, title: m.title, date: m.completed_at, statusLabel: "Complétée", amount: null,
+      href: `/grants/${m.grant_project_id}?tab=echeancier`, ...fuProject(m.grant_project_id, m.grant_projects),
     });
   }
   for (const r of (fuDdr.data ?? []) as any[]) {

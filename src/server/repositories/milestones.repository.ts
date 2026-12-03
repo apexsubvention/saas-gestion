@@ -44,6 +44,12 @@ export function milestonesRepository(supabase: SupabaseClient) {
     },
 
     async updateStatus(id: string, status: string): Promise<MilestoneRow> {
+      // Jade (0084) : date de complétion retenue pour le suivi de 30 jours du Résumé. Si la colonne
+      // n'existe pas encore (migration 0084 pas passée), on retombe sur l'ancien comportement.
+      const completed_at = status === "done" ? new Date().toISOString() : null;
+      const withDate = await supabase.from("milestones").update({ status, completed_at } as any).eq("id", id).select().single();
+      if (!withDate.error) return withDate.data as MilestoneRow;
+      if (!/completed_at/.test(withDate.error.message ?? "")) throw withDate.error;
       const { data, error } = await supabase.from("milestones").update({ status }).eq("id", id).select().single();
       if (error) throw error;
       return data as MilestoneRow;
