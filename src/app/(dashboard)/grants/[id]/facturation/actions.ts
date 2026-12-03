@@ -260,13 +260,15 @@ export async function regenerateBillingRemainingAction(grantProjectId: string, _
 // Édition d'un versement : texte de facture et montant restent librement modifiables, y compris ce
 // qui a été rédigé/réparti automatiquement.
 export async function updateBillingInstallmentAction(grantProjectId: string, installmentId: string, _prev: BillingActionResult, formData: FormData): Promise<BillingActionResult> {
-  await requireOrgContext();
+  const ctx = await requireOrgContext();
   const supabase = await createClient();
   try {
     await billingInstallmentsService(supabase).update(installmentId, {
       invoice_description: textOrNull(formData.get("invoice_description"), 4000),
       amount: numberOrZero(formData.get("amount")),
     });
+    // Jade : une modification du plan de facturation remet le dossier dans le Suivi 30 jours.
+    await logDossierEvent(supabase, ctx, { grant_project_id: grantProjectId, kind: "billing_installment_updated", title: "Versement de facturation modifié", source: "manual" });
     refresh(grantProjectId);
     return { error: null, ok: true };
   } catch (e) {

@@ -2,18 +2,21 @@
 // sur un dossier, le client et le dossier restent visibles pour s'assurer que tout s'est bien passé :
 //  - une réclamation déclarée (statut « soumise », date de soumission) ou un DDR marqué déposé ;
 //  - un dossier déposé (passé « En attente d'approbation ») ;
-//  - un nouveau dossier ouvert.
+//  - un nouveau dossier ouvert ;
+//  - un plan de facturation généré.
+// Chaque élément peut être coché « Suivi fait » (table follow_up_done, 0085) pour le retirer avant.
 // Calcul pur (aucune requête) -- les données sont chargées dans src/app/(dashboard)/resume/page.tsx.
 
 export const FOLLOW_UP_DAYS = 30;
 
-export type FollowUpKind = "claim" | "ddr" | "deposit" | "new_dossier";
+export type FollowUpKind = "claim" | "ddr" | "deposit" | "new_dossier" | "billing_plan";
 
 export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = {
   claim: "Réclamation déclarée",
   ddr: "DDR déposé",
   deposit: "Dossier déposé",
   new_dossier: "Nouveau dossier",
+  billing_plan: "Plan de facturation",
 };
 
 export type FollowUpInput = {

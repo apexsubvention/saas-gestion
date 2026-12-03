@@ -31,6 +31,7 @@ import {
   type FollowUpProject,
 } from "@/features/followup/followUps";
 import { GRANT_PROJECT_STATUS_LABELS } from "@/features/grants/constants";
+import { FollowUpDoneCheckbox } from "./FollowUpDoneCheckbox";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export default async function ResumePage() {
   // nouveaux dossiers des 30 derniers jours (voir src/features/followup/followUps.ts).
   const since = followUpSince();
   const PROJECT_JOIN = "grant_projects(name, client_id, clients(name), grant_programs(name))";
-  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers, fuMilestones] = await Promise.all([
+  const [fuClaims, fuDdr, fuDeposits, fuNewDossiers, fuMilestones, fuBillingPlans, fuDone] = await Promise.all([
     supabase.from("claims").select(`id,claim_number,submission_date,status,claimed_amount,grant_project_id,${PROJECT_JOIN}`).gte("submission_date", since).limit(200),
     supabase.from("ddr_reports").select(`id,ddr_number,status,updated_at,grant_project_id,${PROJECT_JOIN}`).eq("status", "submitted").gte("updated_at", since).limit(200),
     // dossier_events (0036) n'est pas dans les types générés -- même contournement qu'ailleurs.
@@ -95,6 +96,16 @@ export default async function ResumePage() {
       .gte("completed_at", since)
       .or("type.eq.claim,title.ilike.*clamation*")
       .limit(200),
+    // Plans de facturation générés ou modifiés (Aide à la facturation).
+    (supabase as any)
+      .from("dossier_events")
+      .select(`id,occurred_at,title,kind,grant_project_id,${PROJECT_JOIN}`)
+      .in("kind", ["billing_schedule_generated", "billing_schedule_adjusted", "billing_installment_updated", "billing_installment_deleted"])
+      .order("occurred_at", { ascending: false })
+      .gte("occurred_at", since)
+      .limit(200),
+    // Éléments déjà cochés « Suivi fait » (0085) -- si la migration n'est pas passée, rien n'est filtré.
+    (supabase as any).from("follow_up_done").select("kind,ref_id").limit(2000),
   ]);
 
   const followUpInput: FollowUpInput[] = [];
@@ -126,7 +137,7 @@ export default async function ResumePage() {
   for (const e of (fuDeposits.data ?? []) as any[]) {
     if (!e.grant_project_id) continue;
     followUpInput.push({
-      kind: "deposit", id: e.grant_project_id, title: "Demande déposée — en attente d'approbation", date: e.occurred_at, statusLabel: null, amount: null,
+      kind: "deposit", id: e.id, title: "Demande déposée — en attente d'approbation", date: e.occurred_at, statusLabel: null, amount: null,
       href: `/grants/${e.grant_project_id}`, ...fuProject(e.grant_project_id, e.grant_projects),
     });
   }
@@ -137,7 +148,19 @@ export default async function ResumePage() {
       href: `/grants/${p.id}`, ...fuProject(p.id, p),
     });
   }
-  const followUps = buildFollowUps(followUpInput);
+  // Une seule ligne par dossier : la création ou la modification la plus récente du plan. La cocher
+  // la retire ; une nouvelle modification la fait revenir (nouvel événement).
+  const billingPlanSeen = new Set<string>();
+  for (const e of (fuBillingPlans.data ?? []) as any[]) {
+    if (!e.grant_project_id || billingPlanSeen.has(e.grant_project_id)) continue;
+    billingPlanSeen.add(e.grant_project_id);
+    followUpInput.push({
+      kind: "billing_plan", id: e.id, title: e.kind === "billing_schedule_generated" ? "Plan de facturation créé" : "Plan de facturation modifié", date: e.occurred_at, statusLabel: null, amount: null,
+      href: `/grants/${e.grant_project_id}/facturation`, ...fuProject(e.grant_project_id, e.grant_projects),
+    });
+  }
+  const doneKeys = new Set(((fuDone.data ?? []) as Array<{ kind: string; ref_id: string }>).map((d) => `${d.kind}:${d.ref_id}`));
+  const followUps = buildFollowUps(followUpInput.filter((it) => !doneKeys.has(`${it.kind}:${it.id}`)));
 
   const projects = (projectsResult.data ?? []) as any[];
   const projectById = new Map<string, any>(projects.map((p) => [p.id, p]));
@@ -460,6 +483,7 @@ const FOLLOW_UP_BADGE: Record<FollowUpKind, string> = {
   ddr: "bg-emerald-50 text-emerald-700",
   deposit: "bg-indigo-50 text-indigo-700",
   new_dossier: "bg-sky-50 text-sky-700",
+  billing_plan: "bg-amber-50 text-amber-700",
 };
 
 // Jade : suivi des 30 jours qui suivent une réclamation déclarée, un dépôt ou un nouveau dossier.
@@ -474,8 +498,8 @@ function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
           <div>
             <h2 className="font-semibold text-slate-950">Suivi — {FOLLOW_UP_DAYS} jours</h2>
             <p className="text-xs text-slate-500">
-              Réclamations déclarées, dossiers déposés et nouveaux dossiers : à surveiller pendant {FOLLOW_UP_DAYS} jours pour
-              s&apos;assurer que tout est correct.
+              Réclamations, dépôts, nouveaux dossiers et plans de facturation : à surveiller pendant {FOLLOW_UP_DAYS} jours.
+              Coche une ligne quand le suivi est fait.
             </p>
           </div>
         </div>
@@ -510,8 +534,9 @@ function FollowUpSection({ projects }: { projects: FollowUpProject[] }) {
               </div>
               <ul className="divide-y divide-slate-100">
                 {project.items.map((item) => (
-                  <li key={`${item.kind}-${item.id}`}>
-                    <Link href={item.href} className="flex items-center gap-3 px-4 py-2.5 transition hover:bg-slate-50">
+                  <li key={`${item.kind}-${item.id}`} className="flex items-center gap-1 pl-3">
+                    <FollowUpDoneCheckbox kind={item.kind} refId={item.id} />
+                    <Link href={item.href} className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2.5 transition hover:bg-slate-50">
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${FOLLOW_UP_BADGE[item.kind]}`}>
                         {FOLLOW_UP_KIND_LABELS[item.kind]}
                       </span>
