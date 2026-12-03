@@ -67,9 +67,11 @@ export function claimsRepository(supabase: SupabaseClient) {
     async updateStatus(id: string, status: string): Promise<ClaimRow> {
       const { data, error } = await supabase.from("claims").update({ status }).eq("id", id).select().single();
       if (error) throw error;
-      // Jade : date de déclaration retenue automatiquement quand la réclamation passe « soumise »
-      // (si elle n'est pas déjà connue) -- sert au suivi de 30 jours du Résumé.
-      if (status === "submitted" && !(data as { submission_date?: string | null }).submission_date) {
+      // Jade : date de déclaration retenue automatiquement quand la réclamation est déposée ou
+      // complétée (déposée, en analyse, approuvée, payée -- ou « Fait » dans l'échéancier), si elle
+      // n'est pas déjà connue -- sert au suivi de 30 jours du Résumé.
+      const DECLARED = ["submitted", "under_review", "approved", "paid"];
+      if (DECLARED.includes(status) && !(data as { submission_date?: string | null }).submission_date) {
         const today = new Date().toISOString().slice(0, 10);
         const { data: dated, error: dateError } = await supabase
           .from("claims")
