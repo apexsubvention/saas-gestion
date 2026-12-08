@@ -1,5 +1,7 @@
 "use server";
 
+import { safeStorageName } from "@/lib/storageName";
+
 import { revalidatePath } from "next/cache";
 import { requirePortalContext, portalEditRefusal } from "@/lib/portal/auth";
 import { analyzableMime } from "@/features/invoices/analyzeInvoice";
@@ -53,7 +55,7 @@ export async function uploadSharedDocumentAction(
 
   const admin = createAdminClient();
   try {
-    const path = `${ctx.organizationId}/${clientId}/${Date.now()}-${file.name}`;
+    const path = `${ctx.organizationId}/${clientId}/${Date.now()}-${safeStorageName(file.name)}`;
     const { error: uploadError } = await admin.storage.from(BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,

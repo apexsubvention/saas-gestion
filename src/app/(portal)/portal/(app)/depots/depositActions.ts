@@ -1,5 +1,7 @@
 "use server";
 
+import { safeStorageName } from "@/lib/storageName";
+
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -75,7 +77,7 @@ export async function addDepositAction(_prev: DepositFormState, formData: FormDa
   try {
     let documentId: string | null = null;
     if (hasFile) {
-      const path = `${ctx.organizationId}/${clientId}/${Date.now()}-${file.name}`;
+      const path = `${ctx.organizationId}/${clientId}/${Date.now()}-${safeStorageName(file.name)}`;
       const { error: uploadError } = await admin.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
       if (uploadError) throw uploadError;
       const { data: doc, error: docError } = await db

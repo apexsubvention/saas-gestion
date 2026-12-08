@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { safeStorageName } from "@/lib/storageName";
 import { documentsRepository } from "@/server/repositories/documents.repository";
 import { DOCUMENT_CATEGORY_LABELS } from "@/features/grants/constants";
 
@@ -45,7 +46,7 @@ export function documentsService(supabase: SupabaseClient) {
       file: File;
       linkToClaimId?: string | null;
     }) {
-      const path = `${params.organizationId}/${params.clientId}/${Date.now()}-${params.file.name}`;
+      const path = `${params.organizationId}/${params.clientId}/${Date.now()}-${safeStorageName(params.file.name)}`;
 
       const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, params.file, {
         contentType: params.file.type || undefined,

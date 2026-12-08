@@ -291,7 +291,7 @@ export async function uploadProjectDocumentAction(
       linkToClaimId,
     });
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Erreur d'upload", info: null };
+    return { error: formatCaughtError(e), info: null };
   }
 
   // Une facture est lue tout de suite : émetteur, montant, date -> tableau fournisseurs. Un échec de

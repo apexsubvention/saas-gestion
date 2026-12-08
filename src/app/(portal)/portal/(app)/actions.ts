@@ -1,5 +1,7 @@
 "use server";
 
+import { safeStorageName } from "@/lib/storageName";
+
 import { revalidatePath } from "next/cache";
 import { requirePortalContext, portalEditRefusal } from "@/lib/portal/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -115,7 +117,7 @@ export async function uploadRequestedDocumentAction(
     if (!effectiveClientId) {
       return { error: "Impossible de déterminer le client pour ce document." };
     }
-    const path = `${request.organization_id}/${effectiveClientId}/${Date.now()}-${file.name}`;
+    const path = `${request.organization_id}/${effectiveClientId}/${Date.now()}-${safeStorageName(file.name)}`;
     const { error: uploadError } = await admin.storage.from(BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,
@@ -316,7 +318,7 @@ export async function uploadInstallmentInvoiceAction(
 
   const admin = createAdminClient();
   try {
-    const path = `${installment.organization_id}/${clientId}/${Date.now()}-${file.name}`;
+    const path = `${installment.organization_id}/${clientId}/${Date.now()}-${safeStorageName(file.name)}`;
     const { error: uploadError } = await admin.storage.from(BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,
@@ -505,7 +507,7 @@ export async function uploadInvoicePaymentProofAction(
 
   const admin = createAdminClient();
   try {
-    const path = `${row.organization_id}/${clientId}/${Date.now()}-${file.name}`;
+    const path = `${row.organization_id}/${clientId}/${Date.now()}-${safeStorageName(file.name)}`;
     const { error: uploadError } = await admin.storage.from(BUCKET).upload(path, file, {
       contentType: file.type || undefined,
       upsert: false,

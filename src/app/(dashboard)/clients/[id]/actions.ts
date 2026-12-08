@@ -88,7 +88,7 @@ export async function uploadDocumentAction(
       file,
     });
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Erreur d'upload" };
+    return { error: formatCaughtError(e) };
   }
 
   revalidatePath(`/clients/${clientId}`);

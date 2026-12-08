@@ -1,5 +1,7 @@
 "use server";
 
+import { safeStorageName } from "@/lib/storageName";
+
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -53,7 +55,7 @@ export async function uploadInvoiceTemplateAction(_prev: TemplateFormState, form
     }
 
     const store = async (name: string, body: Blob | Buffer) => {
-      const path = `${ctx.organizationId}/${ctx.clientId}/${Date.now()}-${name}`;
+      const path = `${ctx.organizationId}/${ctx.clientId}/${Date.now()}-${safeStorageName(name)}`;
       const { error: uploadError } = await db.storage.from(BUCKET).upload(path, body, { contentType: DOCX_MIME, upsert: false });
       if (uploadError) throw uploadError;
       const { data, error } = await db
@@ -291,7 +293,7 @@ export async function sendGeneratedInvoiceAction(installmentId: string, input: I
         ref_id: inst.id,
       });
     } else {
-      const path = `${inst.organization_id}/${loaded.projectClientId}/${Date.now()}-${file.name}`;
+      const path = `${inst.organization_id}/${loaded.projectClientId}/${Date.now()}-${safeStorageName(file.name)}`;
       const { error: uploadError } = await db.storage.from(BUCKET).upload(path, file, { contentType: DOCX_MIME, upsert: false });
       if (uploadError) throw uploadError;
       const { data: doc, error: docError } = await db

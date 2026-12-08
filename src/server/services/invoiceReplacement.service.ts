@@ -1,3 +1,4 @@
+import { safeStorageName } from "@/lib/storageName";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expensesRepository, type ExpenseRow } from "@/server/repositories/expenses.repository";
 import { billingInstallmentsRepository, type BillingInstallmentRow } from "@/server/repositories/billingInstallments.repository";
@@ -73,7 +74,7 @@ export async function replaceInvoiceFile(
   const oldDocIds = [...new Set([installment?.client_invoice_document_id, expense ? docOfExpense(expense.id) : null].filter((id): id is string => !!id))];
 
   // 1. Nouveau fichier.
-  const path = `${p.organizationId}/${p.clientId}/${Date.now()}-${p.file.name}`;
+  const path = `${p.organizationId}/${p.clientId}/${Date.now()}-${safeStorageName(p.file.name)}`;
   const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, p.file, { contentType: p.file.type || undefined, upsert: false });
   if (uploadError) throw uploadError;
   const { data: doc, error: docError } = await supabase
