@@ -374,3 +374,58 @@ export async function scaleBillingLineItemsToProjectTotalAction(grantProjectId: 
     return { error: formatCaughtError(e) };
   }
 }
+
+// Jade : lire une convention DÉJÀ téléversée dans le dossier (catégorie « Convention ») au lieu de
+// la téléverser une 2e fois. Le fichier est lu directement depuis le stockage Supabase : pas de
+// limite de 4 Mo d'envoi par le navigateur (seulement celle de la lecture par Claude, 20 Mo ici).
+const MAX_STORED_CONVENTION_BYTES = 20_000_000;
+
+export async function analyzeStoredConventionAction(grantProjectId: string, documentId: string): Promise<BillingActionResult> {
+  const ctx = await requireOrgContext();
+  if (!invoiceAnalysisAvailable()) return { error: "La lecture automatique n'est pas configurée (ANTHROPIC_API_KEY)." };
+  const supabase = await createClient();
+  try {
+    const { data: doc, error: docError } = await supabase
+      .from("documents")
+      .select("id, filename, storage_path, size, grant_project_id")
+      .eq("id", documentId)
+      .maybeSingle();
+    if (docError) throw docError;
+    if (!doc || doc.grant_project_id !== grantProjectId) return { error: "Document introuvable dans ce dossier." };
+    const mime = analyzableMime(doc.filename);
+    if (!mime) return { error: "Seuls les PDF et images peuvent être lus automatiquement." };
+    if (doc.size != null && Number(doc.size) > MAX_STORED_CONVENTION_BYTES) return { error: "Fichier trop volumineux pour la lecture automatique (20 Mo maximum)." };
+
+    const { data: blob, error: dlError } = await supabase.storage.from("apex-documents").download(doc.storage_path);
+    if (dlError || !blob) throw dlError ?? new Error("Fichier introuvable dans le stockage.");
+
+    const activities = await analyzeConventionActivities(
+      { bytes: await blob.arrayBuffer(), mime },
+      { knownProjectTotalCost: await loadKnownProjectTotalCost(supabase, grantProjectId), maxBytes: MAX_STORED_CONVENTION_BYTES }
+    );
+    if (activities.length === 0) return { error: "Convention lue, mais aucune activité ou montant exploitable n'a été trouvé -- ajoute-les à la main ci-dessous." };
+    await billingLineItemsService(supabase).replaceAll(
+      ctx.organizationId,
+      grantProjectId,
+      activities.map((a) => ({
+        label: a.label,
+        description: a.description,
+        amount: a.amount ?? 0,
+        hours: a.hours,
+        included_in_billing: !a.is_salary,
+        exclusion_reason: a.is_salary ? ("internal_salary" as const) : null,
+      })),
+      "ai"
+    );
+    await logDossierEvent(supabase, ctx, {
+      grant_project_id: grantProjectId,
+      kind: "billing_activities_extracted",
+      title: `${activities.length} activité(s) extraite(s) de la convention « ${doc.filename} » pour l'aide à la facturation`,
+      source: "ai",
+    });
+    refresh(grantProjectId);
+    return { error: null, ok: true, info: `${activities.length} activité(s)/poste(s) détecté(s) -- vérifie et corrige la liste ci-dessous avant de générer les versements.` };
+  } catch (e) {
+    return { error: formatCaughtError(e) };
+  }
+}

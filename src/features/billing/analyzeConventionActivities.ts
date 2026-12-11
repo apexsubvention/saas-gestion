@@ -120,11 +120,12 @@ export function parseDocumentProjectTotal(input: unknown): number | null {
 // la convention ne l'écrit pas -- les montants sont alors remontés au coût total (voir projectTotal.ts).
 export async function analyzeConventionActivities(
   file: { bytes: ArrayBuffer; mime: string },
-  options: { knownProjectTotalCost?: number | null } = {}
+  options: { knownProjectTotalCost?: number | null; maxBytes?: number } = {}
 ): Promise<BillingActivityExtraction[]> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("La lecture automatique des conventions n'est pas configurée (ANTHROPIC_API_KEY absente).");
-  if (file.bytes.byteLength > MAX_INVOICE_BYTES) throw new Error("Fichier trop volumineux pour l'analyse automatique (4 Mo maximum).");
+  const maxBytes = options.maxBytes ?? MAX_INVOICE_BYTES;
+  if (file.bytes.byteLength > maxBytes) throw new Error(`Fichier trop volumineux pour l'analyse automatique (${Math.round(maxBytes / 1_000_000)} Mo maximum).`);
 
   const data = Buffer.from(file.bytes).toString("base64");
   const block =

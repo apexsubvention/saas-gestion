@@ -16,6 +16,7 @@ import { LineItemsEditor } from "./LineItemsEditor";
 import { GenerateBillingScheduleForm } from "./GenerateBillingScheduleForm";
 import { BillingInstallmentCard } from "./BillingInstallmentCard";
 import { ScaleToProjectTotalButton } from "./ScaleToProjectTotalButton";
+import { ReadStoredConventionButton } from "./ReadStoredConventionButton";
 import { isBelowProjectTotal, resolveProjectTotalCost } from "@/features/billing/projectTotal";
 
 // Aide à la facturation : à partir des activités/postes ACCEPTÉS dans la convention (montant total
@@ -91,6 +92,17 @@ export default async function BillingAidPage({ params }: { params: { id: string 
           Téléverse la convention (PDF ou image) : Apex en extrait les activités et leur montant, à valider/corriger ci-dessous
           avant de générer les versements. Tu peux aussi ajouter ou corriger les lignes à la main.
         </p>
+        {projectDocuments.filter((d) => d.category === "agreement").length > 0 && (
+          <div className="space-y-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
+            <p className="text-xs font-medium text-neutral-700">Conventions déjà téléversées dans le dossier :</p>
+            {projectDocuments
+              .filter((d) => d.category === "agreement")
+              .map((d) => (
+                <ReadStoredConventionButton key={d.id} grantProjectId={params.id} documentId={d.id} filename={d.filename} />
+              ))}
+            <p className="text-xs text-neutral-500">Ou téléverse un autre fichier :</p>
+          </div>
+        )}
         <UploadConventionForm grantProjectId={params.id} />
         {/* key forcé sur le contenu de la liste : les lignes sont remplacées en bloc (delete-then-insert,
             donc de nouveaux id) à chaque lecture de convention ou enregistrement manuel -- sans ce key,
